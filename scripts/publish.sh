@@ -124,6 +124,10 @@ fi
 if [[ -d "/workspace" ]]; then
   echo "Writing version number to /workspace/version_number.txt"
   echo "$NEW_VERSION" > /workspace/version_number.txt
+  echo "Packing firebase-tools tarball to /workspace/firebase-tools.tgz"
+  rm -f /workspace/firebase-tools*.tgz
+  npm pack --pack-destination /workspace
+  mv /workspace/firebase-tools-*.tgz /workspace/firebase-tools.tgz
 fi
 
 echo "Making the release notes..."

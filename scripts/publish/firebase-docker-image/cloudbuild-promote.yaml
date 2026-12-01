@@ -1,15 +1,28 @@
 steps:
-  # Grab the latest version, store in workspace
+  # Mint short-lived Artifact Registry token for Airlock npm lookup when _VERSION is unset.
+  - id: "get-airlock-token"
+    name: "gcr.io/google.com/cloudsdktool/cloud-sdk:slim"
+    entrypoint: "bash"
+    args:
+      - "-c"
+      - "umask 077 && gcloud auth print-access-token > /airlock-secrets/.airlock_token"
+
+  # Grab the highest stable semver version from Airlock npm (matching cloudbuild.yaml).
   - id: "Read New Version Number from npm"
-    name: "node"
+    name: "us-docker.pkg.dev/artifact-foundry-prod/docker-3p-trusted/node:24-trixie-slim"
+    waitFor: ["get-airlock-token"]
     entrypoint: "sh"
     args:
       - "-c"
       - |
+        set -e
+        trap 'rm -f /tmp/.npmrc /airlock-secrets/.airlock_token' EXIT
         if [ -n "${_VERSION}" ]; then
           echo "${_VERSION}" > /workspace/version_number.txt
         else
-          npm view firebase-tools version > /workspace/version_number.txt
+          AIRLOCK_TOKEN="$$(cat /airlock-secrets/.airlock_token)"
+          (umask 077 && printf "registry=https://us-npm.pkg.dev/artifact-foundry-prod/npm-3p-trusted/\n//us-npm.pkg.dev/artifact-foundry-prod/npm-3p-trusted/:always-auth=true\n//us-npm.pkg.dev/artifact-foundry-prod/npm-3p-trusted/:_authToken=%s\n" "$${AIRLOCK_TOKEN}" > /tmp/.npmrc)
+          npm --userconfig=/tmp/.npmrc view firebase-tools versions --json | node -e 'const fs=require("fs"),p=v=>v.split(".").map(Number),c=(x,y)=>{for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]-y[i];return 0;};const raw=JSON.parse(fs.readFileSync(0,"utf8"));const vs=(Array.isArray(raw)?raw:[raw]).filter(v=>/^\d+\.\d+\.\d+$/.test(v)).sort((x,y)=>c(p(x),p(y)));if(!vs.length)process.exit(1);console.log(vs[vs.length-1]);' > /workspace/version_number.txt
         fi
         cat /workspace/version_number.txt
 
@@ -36,6 +49,11 @@ steps:
       - "_REPO_NAME=${_REPO_NAME}"
 
 timeout: 1200s
+
+options:
+  volumes:
+    - name: "airlock-secrets"
+      path: /airlock-secrets
 
 substitutions:
   _TARGET_PROJECT_ID: firebase-cli
